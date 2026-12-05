@@ -1,4 +1,6 @@
+
 import { ChatOpenAI } from "@langchain/openai";
+import { ChatGoogleGenerativeAI } from "@langchain/google-genai";
 import {
   AIMessage,
   AIMessageChunk,
@@ -20,6 +22,10 @@ type RunAgentNodeOptions = {
   onEvent: (event: RunEvent) => void;
 };
 
+type StreamableChatModel = {
+  stream(input: BaseMessage[]): Promise<AsyncIterable<AIMessageChunk>>;
+};
+
 export async function runAgentNode({
   config,
   history,
@@ -28,24 +34,52 @@ export async function runAgentNode({
   maxToolCalls,
   onEvent,
 }: RunAgentNodeOptions) {
-  const apiKey = process.env.OPENAI_API_KEY;
+  const isGemini = config.modelId.toLowerCase().startsWith("gemini");
+
+  const apiKey = isGemini
+    ? process.env.GOOGLE_API_KEY
+    : process.env.OPENAI_API_KEY;
 
   if (!apiKey) {
-    throw new Error("Add OPENAI_API_KEY to .env");
+    throw new Error(
+      isGemini
+        ? "Add GOOGLE_API_KEY to .env to use Gemini models."
+        : "Add OPENAI_API_KEY to .env to use OpenAI models."
+    );
   }
 
   const tools = await getToolsForAgent(config, userId);
-  const model = new ChatOpenAI({
-    model: config.modelId,
-    apiKey,
-  });
 
-  const modelWithTools = tools.length > 0 ? model.bindTools(tools) : model;
+  let modelWithTools: StreamableChatModel;
+
+  if (isGemini) {
+    const model = new ChatGoogleGenerativeAI({
+      model: config.modelId,
+      apiKey,
+    });
+
+    const runnable =
+      tools.length > 0 ? model.bindTools(tools) : model;
+
+    modelWithTools = runnable as unknown as StreamableChatModel;
+  } else {
+    const model = new ChatOpenAI({
+      model: config.modelId,
+      apiKey,
+    });
+
+    const runnable =
+      tools.length > 0 ? model.bindTools(tools) : model;
+
+    modelWithTools = runnable as unknown as StreamableChatModel;
+  }
 
   const messages: BaseMessage[] = [
     new SystemMessage(config.instructions),
     ...history.map((m) =>
-      m.role === "user" ? new HumanMessage(m.content) : new AIMessage(m.content)
+      m.role === "user"
+        ? new HumanMessage(m.content)
+        : new AIMessage(m.content)
     ),
     new HumanMessage(userMessage),
   ];
@@ -54,8 +88,6 @@ export async function runAgentNode({
   let finalText = "";
 
   while (true) {
-    // Stream the reply so the user sees text as it is generated.
-    // Each chunk is a small piece; we join them into one full message.
     let response: AIMessageChunk | undefined;
 
     for await (const chunk of await modelWithTools.stream(messages)) {
@@ -75,7 +107,6 @@ export async function runAgentNode({
 
     const toolCalls = response.tool_calls ?? [];
 
-    // No tool calls means the model is done answering.
     if (toolCalls.length === 0) {
       return finalText;
     }
@@ -84,23 +115,37 @@ export async function runAgentNode({
       toolCallCount++;
 
       if (toolCallCount > maxToolCalls) {
-        throw new Error(`Too many tool calls (limit is ${maxToolCalls})`);
+        throw new Error(
+          `Too many tool calls (limit is ${maxToolCalls})`
+        );
       }
 
-      onEvent({ type: "tool_started", tool: call.name, input: call.args });
+      onEvent({
+        type: "tool_started",
+        tool: call.name,
+        input: call.args,
+      });
 
-      const matchedTool = tools.find((t) => t.name === call.name);
+      const matchedTool = tools.find(
+        (tool) => tool.name === call.name
+      );
+
       let output = "Tool not found";
 
       if (matchedTool) {
         try {
           output = String(await matchedTool.invoke(call.args));
         } catch (err) {
-          output = err instanceof Error ? err.message : "Tool failed";
+          output =
+            err instanceof Error ? err.message : "Tool failed";
         }
       }
 
-      onEvent({ type: "tool_completed", tool: call.name, output });
+      onEvent({
+        type: "tool_completed",
+        tool: call.name,
+        output,
+      });
 
       messages.push(
         new ToolMessage({

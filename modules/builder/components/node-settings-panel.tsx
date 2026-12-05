@@ -1,10 +1,14 @@
+
 "use client";
 
 import { CustomToolSettings } from "@/modules/builder/components/custom-tool-settings";
 import { GithubSettings } from "@/modules/builder/components/github-settings";
 import type { GithubConfig } from "@/modules/agents/lib/definition";
 import { isCustomToolConfig } from "@/modules/builder/lib/custom-tool";
-import { popularGptModels } from "@/modules/builder/lib/models";
+import {
+  popularGptModels,
+  popularGeminiModels,
+} from "@/modules/builder/lib/models";
 import { getToolLabel } from "@/modules/builder/lib/tools-catalog";
 import { useCanvasStore } from "@/modules/builder/store/canvas-store";
 import { Button } from "@/components/ui/button";
@@ -116,21 +120,40 @@ export function NodeSettingsPanel() {
           <Input
             id="model"
             value={modelId}
-            placeholder="gpt-4o-mini"
+            placeholder="gpt-4o-mini or gemini-2.5-flash"
             onChange={(e) => updateNodeData(selectedNode.id, { modelId: e.target.value })}
           />
-          <div className="flex flex-wrap gap-1.5">
-            {popularGptModels.map((model) => (
-              <Button
-                key={model}
-                type="button"
-                variant={modelId === model ? "default" : "outline"}
-                size="xs"
-                onClick={() => updateNodeData(selectedNode.id, { modelId: model })}
-              >
-                {model}
-              </Button>
-            ))}
+
+          <div className="space-y-2">
+            <Label>OpenAI Models</Label>
+            <div className="flex flex-wrap gap-1.5">
+              {popularGptModels.map((model) => (
+                <Button
+                  key={model}
+                  type="button"
+                  variant={modelId === model ? "default" : "outline"}
+                  size="xs"
+                  onClick={() => updateNodeData(selectedNode.id, { modelId: model })}
+                >
+                  {model}
+                </Button>
+              ))}
+            </div>
+
+            <Label>Google Gemini Models</Label>
+            <div className="flex flex-wrap gap-1.5">
+              {popularGeminiModels.map((model) => (
+                <Button
+                  key={model}
+                  type="button"
+                  variant={modelId === model ? "default" : "outline"}
+                  size="xs"
+                  onClick={() => updateNodeData(selectedNode.id, { modelId: model })}
+                >
+                  {model}
+                </Button>
+              ))}
+            </div>
           </div>
         </div>
 
